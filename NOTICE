@@ -1,0 +1,30 @@
+OPEN SOURCE ATTRIBUTION & PROVENANCE NOTICE
+==========================================
+
+This project ("AI-Collab CDP") is licensed under the MIT License (see LICENSE).
+
+1. Upstream Code Reused & Adapted (MIT License)
+----------------------------------------------
+The core Gemini Web CDP driver in `scripts/gemini_cdp.py` and the isolated
+Chrome debug launcher pattern in `scripts/start_chrome.bat` are adapted from:
+
+  - Repository: https://github.com/liu3207/gemini-web-feishu-bridge
+  - License: MIT License
+  - Copyright: Copyright (c) 2026 Gemini Web Bridge Contributors
+
+Modifications made to `gemini_cdp.py` in this repository:
+  - Removed Feishu/Lark bridge dependencies (`config_loader`, Feishu messaging hooks)
+  - Added `target_url` / `ensure_url()` for per-project persistent chat URLs
+  - Added duplicate-tab selection by conversation length in `_pick_page()`
+  - Added `read_history()` to sync recent user + Gemini turns back to local Markdown
+
+2. Original Work Added in This Repository
+-----------------------------------------
+The following components were newly written for local coding-agent / Antigravity
+file-handoff workflows:
+  - `scripts/ask_gemini_cdp.py` (file-in/file-out CLI, `--history` sync, JSON metadata)
+  - `scripts/ask_notebooklm_cdp.py` (NotebookLM CDP client for notebook.google.com / notebooklm.google.com)
+  - `scripts/archive_old.ps1` (30-day workspace archival script)
+  - `templates/decisions-template.md`
+  - `integrations/antigravity/` (Antigravity Rule, Skill, and multi-scenario prompt templates)
+  - `setup.ps1`, `README.md`, `README_en.md`

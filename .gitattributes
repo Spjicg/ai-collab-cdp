@@ -1,0 +1,4 @@
+# Keep Windows batch/PowerShell scripts cleanly formatted and focus language bar on Python
+*.bat text eol=crlf linguist-detectable=false
+*.ps1 text eol=crlf linguist-detectable=false
+*.md linguist-documentation

@@ -1,0 +1,16 @@
+# Python
+.venv/
+__pycache__/
+*.py[cod]
+*.egg-info/
+
+# Local logs & temp diagnostics
+logs/
+tmp/
+*.log
+
+# Personal workspace data (never commit user conversations or secrets)
+workspace/
+_Archive/
+.env
+*.lnk
