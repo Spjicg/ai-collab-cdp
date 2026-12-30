@@ -418,10 +418,10 @@ JS_OPEN_UPLOAD = r"""
 JS_CLICK_UPLOAD_MENU = r"""
 (() => {
   // 2026-12-16 改版：菜单项是 [role="menuitem"]，textContent 形如 "attach_file上传文件"；
-  // 其 aria-label 是英文描述，不能只查 aria-label（旧版规则失效）
+  // 兼容中文与英文界面
   const items = Array.from(document.querySelectorAll('div[role=menuitem], [role=menuitem], [role=menu] button, [role=menu] a'));
-  const t = items.find(e => /上传文件/.test((e.textContent || '').trim()))
-         || items.find(e => /上传文件/i.test(e.getAttribute('aria-label') || ''));
+  const t = items.find(e => /上传文件|Upload files|Upload image/i.test((e.textContent || '').trim()))
+         || items.find(e => /上传文件|Upload files|Upload image/i.test(e.getAttribute('aria-label') || ''));
   if (!t) return 'no-menuitem';
   t.click(); return 'ok';
 })()
@@ -813,21 +813,25 @@ class GeminiClient:
             kind = 'media' if p.suffix.lower() in self.IMG_EXTS else 'doc'
             groups.setdefault(kind, []).append(str(p))
 
-        r = self._cdp.js(JS_OPEN_UPLOAD)
-        if r != 'ok':
-            raise GeminiError(f"找不到『上传和工具』按钮: {r}")
-        time.sleep(1.0)
-        r = self._cdp.js(JS_CLICK_UPLOAD_MENU)
-        if r != 'ok':
-            raise GeminiError(f"找不到『上传文件』菜单项: {r}")
-        time.sleep(1.0)
+        # 优先复用页面已挂载的 input[type=file]（Gemini 新版页面常驻挂载，无需再点二级菜单）
+        metas = self._cdp.js(JS_INPUT_METAS) or []
+        need_menu = not metas or any(self._pick_input(kind, metas) is None for kind in groups)
+        if need_menu:
+            r = self._cdp.js(JS_OPEN_UPLOAD)
+            if r != 'ok':
+                raise GeminiError(f"找不到『上传和工具』按钮: {r}")
+            time.sleep(1.0)
+            r = self._cdp.js(JS_CLICK_UPLOAD_MENU)
+            if r != 'ok':
+                raise GeminiError(f"找不到『上传文件』菜单项: {r}")
+            time.sleep(1.0)
+            metas = self._cdp.js(JS_INPUT_METAS) or []
 
         doc = self._cdp.call("DOM.getDocument", {"depth": 3})
         root = doc["root"]["nodeId"]
         q = self._cdp.call("DOM.querySelectorAll",
                            {"nodeId": root, "selector": "input[type=file]"})
         nids = q.get("nodeIds", [])
-        metas = self._cdp.js(JS_INPUT_METAS) or []
         if not nids or len(nids) != len(metas):
             raise GeminiError(f"file input 挂载异常: nodes={len(nids)} metas={len(metas)}")
 
