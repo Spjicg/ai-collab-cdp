@@ -5,7 +5,7 @@
 A lightweight, **non-Feishu, non-cookie-replay** local workflow toolkit that lets local coding agents (such as **Antigravity**, Claude Code, or Cursor) offload **0→1 architecture planning, Gemini Deep Research, open web research, and NotebookLM document synthesis** to your authenticated **Gemini Web** and **NotebookLM** sessions—saving your primary coding-agent token budget by keeping long exploratory reasoning in your web subscription and bringing back only distilled Markdown conclusions.
 
 Includes **dual-mode compatibility** out of the box:
-* **Mode A (Automated Local CDP)**: A deterministic local Python script connects to an isolated Chrome debugging port (`127.0.0.1:9400`), inserts the prompt from `01-to-gemini.md`, waits for generation to settle, and writes clean Markdown to `01-from-gemini.md`—spending **zero LLM tokens** to drive the browser.
+* **Mode A (Automated Local CDP)**: A deterministic local Python script connects to an isolated Chrome debugging port (`127.0.0.1:9400`)—**automatically launching the isolated Chrome profile in the background if port `9400` is not running yet** (pass `--no-auto-launch` to disable)—inserts the prompt from `01-to-gemini.md`, waits for generation to settle, and writes clean Markdown to `01-from-gemini.md` while spending **zero LLM tokens** to drive the browser.
 * **Mode B (Zero-Risk Manual Fallback)**: Shares the exact same `01-to-*.md` handoff files so you can seamlessly copy-paste manually for Google Flow, other web AIs, or whenever the debug Chrome window is closed.
 
 ---

@@ -27,11 +27,11 @@ This skill coordinates handoffs between a local coding agent (e.g., Antigravity)
 1. **Check project state**: Read `decisions.md` if it exists to recover prior decisions and bound `Gemini Chat URL` / `NotebookLM URL`.
 2. **Pick a template**: Load the matching template from [templates.md](./references/templates.md) and compress context to essentials (never include `.env`, API keys, or secrets).
 3. **Require a top summary**: Append an output-format instruction asking the web AI to place a `## 核心结论 / Executive Summary (<= 400 words)` block at the very top.
-4. **Dual-Mode Execution**:
+4. **Dual-Mode Execution (Auto-Launch Dedicated Chrome CDP First / Zero-Risk Fallback)**:
    - **Mode A (Automated Local CDP)**:
-     - **Gemini Web**: Run `<PYTHON_EXE> <SCRIPTS_DIR>\ask_gemini_cdp.py --status [--url <chat_url>]`. If `ready: true`, run `ask_gemini_cdp.py --in <01-to-gemini.md> --out <01-from-gemini.md> [--url <chat_url> | --new-chat]`, and save the returned `chat_url` into `decisions.md`.
-     - **NotebookLM**: Run `<PYTHON_EXE> <SCRIPTS_DIR>\ask_notebooklm_cdp.py --status [--url <notebook_url>]`. If `ready: true`, run `ask_notebooklm_cdp.py --in <01-to-notebooklm.md> --out <01-from-notebooklm.md> [--url <notebook_url>]`.
-     - If `ready: false` (Chrome not running, not logged in, or CAPTCHA encountered), stop automation and fall back cleanly to Mode B.
+     - **Gemini Web**: Run `<PYTHON_EXE> <SCRIPTS_DIR>\ask_gemini_cdp.py --status [--url <chat_url>]` (if isolated Chrome on port `9400` is not running yet, the script automatically launches it in the background using the persistent `ai-collab-chrome-profile` unless `--no-auto-launch` is passed). If `ready: true`, run `ask_gemini_cdp.py --in <01-to-gemini.md> --out <01-from-gemini.md> [--url <chat_url> | --new-chat]`, and save the returned `chat_url` into `decisions.md`.
+     - **NotebookLM**: Run `<PYTHON_EXE> <SCRIPTS_DIR>\ask_notebooklm_cdp.py --status [--url <notebook_url>]` (also auto-launches Chrome `:9400` and opens a NotebookLM tab when missing). If `ready: true`, run `ask_notebooklm_cdp.py --in <01-to-notebooklm.md> --out <01-from-notebooklm.md> [--url <notebook_url>]`.
+     - If `ready: false` because the freshly launched Chrome needs a manual Google sign-in (`logged_in: false`) or CAPTCHA check, ask the user to complete sign-in in the opened Chrome window or fall back cleanly to Mode B.
    - **Mode B (Manual Zero-Risk Fallback)**: Share clickable file links with the user for manual copy-paste into Gemini Web, NotebookLM, or Google Flow.
 
 ### Phase 2: Ingest & Sync (`Web AI -> Agent`)

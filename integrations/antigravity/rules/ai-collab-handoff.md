@@ -15,5 +15,6 @@ When a task crosses one of the high-compute thresholds below, **propose the hand
 
 **Token-Saving Discipline**:
 - Keep normal file lookups, coding, small refactors, and test runs inside the primary agent—do NOT offload trivial work.
-- **Dual-mode compatible**: Always write `01-to-*.md` first; if isolated Chrome CDP (`127.0.0.1:9400`) is active and logged in, invoke `ask_gemini_cdp.py` / `ask_notebooklm_cdp.py`; otherwise fall back seamlessly to manual copy-paste.
+- **Dual-mode compatible (auto-launch enabled)**: Always write `01-to-*.md` first; invoke `ask_gemini_cdp.py` / `ask_notebooklm_cdp.py` (which automatically launch isolated Chrome `127.0.0.1:9400` with the saved profile if it is not running yet); fall back seamlessly to manual copy-paste if sign-in is pending or for non-CDP web tools like Google Flow.
+- **Optional MCP tip**: When prompting Gemini Web, you may note that if a local MCP server is attached in the browser, it can read project workspace files directly on demand.
 - On return, read `decisions.md` or only the top summary lines of `from-*.md` rather than ingesting raw long transcripts.

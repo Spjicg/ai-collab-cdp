@@ -22,6 +22,7 @@ from pathlib import Path
 
 import websocket
 from markdownify import markdownify as _html_to_md
+from gemini_cdp import chrome_cdp_alive, ensure_chrome_cdp, open_cdp_tab
 
 CDP_HOST = "127.0.0.1"
 CDP_PORT = int(os.environ.get("GEMINI_CDP_PORT", "9400"))
@@ -136,9 +137,18 @@ JS_SUBMIT = r"""
 
 class NotebookLMClient:
     def __init__(self, port: int = CDP_PORT, target_url: str | None = None):
+        self.port = port
         self.base = f"http://{CDP_HOST}:{port}"
         self.target_url = (target_url or "").strip() or None
         self._page = self._pick_page()
+        if not self._page and chrome_cdp_alive(self.port):
+            self._page = open_cdp_tab(
+                self.target_url or "https://notebook.google.com",
+                port=self.port,
+                wait_sec=3.0,
+            )
+            if not self._page:
+                self._page = self._pick_page()
         if not self._page:
             raise NotebookError(
                 "未找到 NotebookLM 页面。请先运行 启动Gemini专用Chrome.bat 并打开 https://notebook.google.com"
@@ -273,18 +283,32 @@ def main() -> int:
     parser.add_argument("--in", dest="input", help="输入提示词 Markdown 文件路径")
     parser.add_argument("--out", dest="output", help="输出回复 Markdown 文件路径")
     parser.add_argument("--timeout", type=int, default=240, help="等待回复超时秒数（默认 240）")
+    parser.add_argument("--no-auto-launch", action="store_true", help="端口未启动时不自动拉起独立 Chrome（仅被动检测）")
     args = parser.parse_args()
+
+    launched = False
+    if not args.no_auto_launch:
+        launched, alive, err = ensure_chrome_cdp(
+            port=CDP_PORT,
+            initial_url=(args.url or "").strip() or "https://notebook.google.com",
+        )
+        if not alive and err:
+            if args.status:
+                print(json.dumps({"ready": False, "port_alive": False, "auto_launched": launched, "reason": err}, ensure_ascii=False))
+                return 2
+            print(f"[ERROR] {err}", file=sys.stderr)
+            return 2
 
     if args.status:
         try:
             cli = NotebookLMClient(target_url=args.url)
         except Exception as exc:
-            print(json.dumps({"ready": False, "reason": str(exc)}, ensure_ascii=False))
+            print(json.dumps({"ready": False, "auto_launched": launched, "reason": str(exc)}, ensure_ascii=False))
             return 2
         try:
             st = cli.state()
             ready = bool(st.get("taReady") and not st.get("isLogin") and st.get("inNotebook"))
-            print(json.dumps({"ready": ready, **st}, ensure_ascii=False))
+            print(json.dumps({"ready": ready, "auto_launched": launched, **st}, ensure_ascii=False))
             return 0 if ready else 3
         finally:
             cli.close()

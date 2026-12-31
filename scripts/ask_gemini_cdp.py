@@ -17,15 +17,38 @@ import sys
 import time
 from pathlib import Path
 
-from gemini_cdp import GeminiClient, GeminiError
+from gemini_cdp import CDP_PORT, GeminiClient, GeminiError, ensure_chrome_cdp
 
 
-def cmd_status(target_url: str | None = None) -> int:
+def _ensure_ready_chrome(auto_launch: bool, target_url: str | None = None) -> tuple[bool, str | None]:
+    if not auto_launch:
+        return False, None
+    launched, alive, err = ensure_chrome_cdp(
+        port=CDP_PORT,
+        initial_url=(target_url or "").strip() or "https://gemini.google.com/app",
+    )
+    if not alive and err:
+        return launched, err
+    return launched, None
+
+
+def cmd_status(target_url: str | None = None, auto_launch: bool = True) -> int:
+    launched, launch_err = _ensure_ready_chrome(auto_launch=auto_launch, target_url=target_url)
+    if launch_err:
+        print(json.dumps({
+            "ready": False,
+            "port_alive": False,
+            "auto_launched": launched,
+            "reason": launch_err,
+        }, ensure_ascii=False))
+        return 2
+
     try:
         cli = GeminiClient(connect_timeout=3.0, target_url=target_url)
     except Exception as exc:
         print(json.dumps({
             "ready": False,
+            "auto_launched": launched,
             "reason": str(exc),
         }, ensure_ascii=False))
         return 2
@@ -37,6 +60,7 @@ def cmd_status(target_url: str | None = None) -> int:
             "ready": logged_in,
             "port_alive": cli.port_alive(),
             "logged_in": logged_in,
+            "auto_launched": launched,
             "chat_url": cli.current_url(),
             "detail": login_info,
         }, ensure_ascii=False))
@@ -46,6 +70,10 @@ def cmd_status(target_url: str | None = None) -> int:
 
 
 def cmd_history(args: argparse.Namespace) -> int:
+    _, launch_err = _ensure_ready_chrome(auto_launch=not args.no_auto_launch, target_url=args.url)
+    if launch_err:
+        print(f"[ERROR] {launch_err}", file=sys.stderr)
+        return 2
     cli = GeminiClient(connect_timeout=5.0, target_url=args.url)
     try:
         login_info = cli.is_logged_in()
@@ -104,6 +132,13 @@ def cmd_ask(args: argparse.Namespace) -> int:
 
     t0 = time.time()
     target_url = None if args.new_chat else args.url
+    _, launch_err = _ensure_ready_chrome(
+        auto_launch=not args.no_auto_launch,
+        target_url=target_url or "https://gemini.google.com/app",
+    )
+    if launch_err:
+        print(f"[ERROR] {launch_err}", file=sys.stderr)
+        return 2
     cli = GeminiClient(connect_timeout=5.0, target_url=target_url)
     final_url = ""
     try:
@@ -172,10 +207,11 @@ def main() -> int:
     parser.add_argument("--timeout", type=int, default=240, help="等待网页回复超时秒数（默认 240）")
     parser.add_argument("--files", nargs="*", help="可选本地附件路径列表")
     parser.add_argument("--allow-guest", action="store_true", help="允许未登录游客模式（默认禁止）")
+    parser.add_argument("--no-auto-launch", action="store_true", help="端口未启动时不自动拉起独立 Chrome（仅被动检测）")
     args = parser.parse_args()
 
     if args.status:
-        return cmd_status(args.url)
+        return cmd_status(args.url, auto_launch=not args.no_auto_launch)
 
     if args.history:
         return cmd_history(args)

@@ -25,8 +25,11 @@ import json
 import os
 import logging
 import re
+import shutil
+import subprocess
 import sys
 import time
+import urllib.parse
 import urllib.request
 from datetime import datetime
 from pathlib import Path
@@ -59,6 +62,120 @@ class GeminiPendingConfirm(GeminiError):
 
 class GeminiStopped(GeminiError):
     """用户发「停止」主动中断。不重试、不当作故障。"""
+
+
+def _find_chrome_exe():
+    env_exe = (os.environ.get("CHROME_EXE") or "").strip().strip('"')
+    if env_exe and Path(env_exe).is_file():
+        return env_exe
+    if sys.platform == "win32":
+        candidates = [
+            r"C:\Program Files\Google\Chrome\Application\chrome.exe",
+            r"C:\Program Files (x86)\Google\Chrome\Application\chrome.exe",
+            os.path.join(os.environ.get("LOCALAPPDATA", ""), r"Google\Chrome\Application\chrome.exe"),
+        ]
+        for cand in candidates:
+            if cand and Path(cand).is_file():
+                return cand
+    for name in ("google-chrome", "chrome", "chromium", "chromium-browser"):
+        found = shutil.which(name)
+        if found:
+            return found
+    return None
+
+
+def chrome_cdp_alive(port=CDP_PORT):
+    try:
+        urllib.request.urlopen(f"http://{CDP_HOST}:{port}/json/version", timeout=1.5).read()
+        return True
+    except Exception:
+        return False
+
+
+def open_cdp_tab(url, port=CDP_PORT, wait_sec=2.5):
+    """若 Chrome 已在调试端口运行但缺少目标标签页，通过 /json/new 自动新建标签页。"""
+    base = f"http://{CDP_HOST}:{port}"
+    encoded = urllib.parse.quote(url, safe=":/?&=#%")
+    endpoint = f"{base}/json/new?{encoded}"
+    page = None
+    for method in ("PUT", "GET"):
+        try:
+            req = urllib.request.Request(endpoint, method=method)
+            with urllib.request.urlopen(req, timeout=5) as r:
+                data = json.load(r)
+            if isinstance(data, dict) and data.get("webSocketDebuggerUrl"):
+                page = data
+                break
+        except Exception:
+            page = None
+    if page and wait_sec > 0:
+        time.sleep(wait_sec)
+    return page
+
+
+def ensure_chrome_cdp(port=CDP_PORT, initial_url="https://gemini.google.com/app", wait_sec=18.0):
+    """确保 127.0.0.1:<port> 独立 Chrome 调试实例已启动；未启动时自动拉起。
+    返回 (auto_launched: bool, alive: bool, error: str | None)。"""
+    if chrome_cdp_alive(port):
+        return False, True, None
+
+    chrome_exe = _find_chrome_exe()
+    if not chrome_exe:
+        return False, False, "未找到 Chrome 可执行文件，请安装 Chrome 或设置环境变量 CHROME_EXE。"
+
+    profile_dir = (
+        (os.environ.get("AI_COLLAB_CHROME_PROFILE") or "").strip()
+        or os.path.join(os.environ.get("LOCALAPPDATA") or os.path.expanduser("~"), "ai-collab-chrome-profile")
+    )
+    os.makedirs(profile_dir, exist_ok=True)
+
+    cmd = [
+        chrome_exe,
+        f"--remote-debugging-port={port}",
+        "--remote-allow-origins=*",
+        f"--user-data-dir={profile_dir}",
+        "--no-first-run",
+        "--no-default-browser-check",
+        initial_url or "https://gemini.google.com/app",
+    ]
+    kwargs = {
+        "stdin": subprocess.DEVNULL,
+        "stdout": subprocess.DEVNULL,
+        "stderr": subprocess.DEVNULL,
+        "close_fds": True,
+    }
+    if sys.platform == "win32":
+        kwargs["creationflags"] = subprocess.DETACHED_PROCESS | subprocess.CREATE_NEW_PROCESS_GROUP
+    else:
+        kwargs["start_new_session"] = True
+
+    try:
+        subprocess.Popen(cmd, **kwargs)
+    except Exception as exc:
+        return False, False, f"拉起独立 Chrome 失败: {exc}"
+
+    deadline = time.time() + wait_sec
+    while time.time() < deadline:
+        if chrome_cdp_alive(port):
+            # 等待首个目标页面创建与初步渲染
+            t_end = time.time() + 4.0
+            while time.time() < t_end:
+                try:
+                    with urllib.request.urlopen(f"http://{CDP_HOST}:{port}/json", timeout=2) as r:
+                        pages = [
+                            t for t in json.load(r)
+                            if t.get("type") == "page" and (t.get("url") or "").startswith("http")
+                        ]
+                    if pages:
+                        time.sleep(2.0)
+                        return True, True, None
+                except Exception:
+                    pass
+                time.sleep(0.4)
+            return True, True, None
+        time.sleep(0.4)
+
+    return True, False, f"已尝试拉起 Chrome，但调试端口 {port} 在 {wait_sec:.0f}s 内未就绪。"
 
 
 # 停止令牌：桥接层调用 request_stop() 递增 epoch；正在跑的轮次每轮巡检发现变化即中断，
@@ -692,6 +809,14 @@ class GeminiClient:
 
     def _connect(self):
         self._page = self._pick_page(self._list_targets())
+        if self._page is None and self.port_alive():
+            self._page = open_cdp_tab(
+                self.target_url or "https://gemini.google.com/app",
+                port=self.port,
+                wait_sec=3.0,
+            )
+            if self._page is None:
+                self._page = self._pick_page(self._list_targets())
         if self._page is None:
             raise GeminiError(
                 "未找到 Gemini 页面。请先运行 start_chrome.bat 打开 https://gemini.google.com/app")
@@ -752,6 +877,15 @@ class GeminiClient:
 
     def is_logged_in(self):
         self._reconnect_if_lost()
+        # 刚拉起 Chrome 时等待页面主文档就绪，避免空白页误判为已登录
+        deadline = time.time() + 10.0
+        while time.time() < deadline:
+            ready = self._cdp.js(
+                "(() => document.readyState === 'complete' && ((document.body && document.body.innerText) || '').trim().length > 0)()"
+            )
+            if ready:
+                break
+            time.sleep(0.4)
         return self._cdp.js(JS_LOGIN) or {}
 
     def ensure_task_mode(self):
