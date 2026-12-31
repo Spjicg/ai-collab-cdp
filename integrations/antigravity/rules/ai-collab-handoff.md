@@ -15,6 +15,7 @@ When a task crosses one of the high-compute thresholds below, **propose the hand
 
 **Token-Saving Discipline**:
 - Keep normal file lookups, coding, small refactors, and test runs inside the primary agent—do NOT offload trivial work.
-- **Dual-mode compatible (auto-launch enabled)**: Always write `01-to-*.md` first; invoke `ask_gemini_cdp.py` / `ask_notebooklm_cdp.py` (which automatically launch isolated Chrome `127.0.0.1:9400` with the saved profile if it is not running yet); fall back seamlessly to manual copy-paste if sign-in is pending or for non-CDP web tools like Google Flow.
+- **Dual-mode compatible (auto-launch enabled)**: Always write `01-to-*.md` first; invoke `ask_gemini_cdp.py` (supporting `--model`, `--thinking`, `--tool deep-research|banana`, `--url`, and `--history --last N`) / `ask_notebooklm_cdp.py`, which automatically launch isolated Chrome `127.0.0.1:9400` if needed; fall back seamlessly to manual copy-paste if sign-in is pending or for non-CDP tools like Google Flow.
+- **Deep Research zero-token wait**: When running `--tool deep-research` (default 3 min plan + auto-click Start Research + 5 min report), local Python CDP polling consumes zero tokens; run a single command with `NotificationTimeoutSeconds: 540` and wait cleanly without polling.
 - **Optional MCP tip**: When prompting Gemini Web, you may note that if a local MCP server is attached in the browser, it can read project workspace files directly on demand.
 - On return, read `decisions.md` or only the top summary lines of `from-*.md` rather than ingesting raw long transcripts.

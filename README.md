@@ -13,7 +13,8 @@
 ## 核心特性
 
 1. **按项目绑定固定对话框（`--url`）**：同一个项目始终在同一个 Gemini 对话网址或 NotebookLM 笔记本内连续追问，不丢失上下文。
-2. **双向同步你手动补充的对话（`--history --last N`）**：你在网页端自己和 Gemini 多聊了几句后，本地 Agent 可以只读取最近 N 轮同步成 Markdown，不把远古历史全量拉进上下文。
+2. **模型、思考强度与内置工具自动切换**：支持 `--model auto|helium|neon|carbon`、`--thinking low|medium|high` 与 `--tool deep-research|banana|canvas`；开启 `deep-research` 时自动执行两阶段等待（默认 **3 分钟**等待生成研究方案 → 自动点击「开始研究」→ **5 分钟**等待最终报告）。
+3. **双向同步你手动补充的对话（`--history --last N`）**：你在网页端自己和 Gemini 多聊了几句后，本地 Agent 可以只读取最近 N 轮同步成 Markdown，不把远古历史全量拉进上下文。
 3. **内置 NotebookLM CDP 支持**：支持 `notebook.google.com` 与 `notebooklm.google.com`，按笔记本 URL 直达对应资料库提问并输出 Markdown。
 4. **滚动决策摘要 + 30 天自动归档**：每个项目维护精简的 `decisions.md`（新会话只需读这 1 份文件），超过 30 天的日期子目录自动移入 `_Archive/` 保存而不丢失。
 5. **开箱即用的 Antigravity 规则与技能包**：内置 `integrations/antigravity/`（含 Gemini 规划、Deep Research、批量 OCR、NotebookLM、Google Flow 分镜、Colab 六大模板）。

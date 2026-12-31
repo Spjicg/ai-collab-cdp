@@ -13,7 +13,8 @@ Includes **dual-mode compatibility** out of the box:
 ## Key Features
 
 1. **Per-Project Persistent Chat URLs (`--url`)**: Keep an entire project bound to one dedicated Gemini conversation URL or NotebookLM notebook URL across sessions and restarts.
-2. **Sync Manual Web Follow-ups (`--history --last N`)**: If you chat a few extra rounds directly in Chrome, your local agent can pull only the last `N` turns into Markdown without flooding its context window with ancient history.
+2. **Model, Thinking Level & Tool Switching**: Supports `--model auto|helium|neon|carbon`, `--thinking low|medium|high`, and `--tool deep-research|banana|canvas`; `--tool deep-research` runs a two-stage wait (`--plan-timeout 180` = 3 min for the Research Plan → auto-clicks **Start research** → `--report-timeout 300` = 5 min for the final report).
+3. **Sync Manual Web Follow-ups (`--history --last N`)**: If you chat a few extra rounds directly in Chrome, your local agent can pull only the last `N` turns into Markdown without flooding its context window with ancient history.
 3. **Dedicated NotebookLM CDP Runner**: Works with both `notebook.google.com` and `notebooklm.google.com`, targeting any notebook URL directly.
 4. **Rolling `decisions.md` + 30-Day Archival**: Each project maintains a compact `decisions.md` summary for instant cold-start resumes, while date subfolders older than 30 days are moved cleanly to `_Archive/`.
 5. **Ready-to-Use Antigravity Rule & Skill**: Includes `integrations/antigravity/` with prompt templates for Gemini Planning, Deep Research, Bulk OCR, NotebookLM, Google Flow Storyboarding, and Colab snippets.

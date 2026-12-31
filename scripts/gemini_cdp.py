@@ -900,6 +900,204 @@ class GeminiClient:
         except Exception:
             return "error"
 
+    def _close_menus(self):
+        for _ in range(2):
+            try:
+                self._cdp.call("Input.dispatchKeyEvent", {"type": "keyDown", "key": "Escape", "code": "Escape"})
+                self._cdp.call("Input.dispatchKeyEvent", {"type": "keyUp", "key": "Escape", "code": "Escape"})
+            except Exception:
+                pass
+            time.sleep(0.15)
+        time.sleep(0.25)
+
+    def _open_mode_picker(self):
+        for _ in range(2):
+            open_cnt = int(self._cdp.js("document.querySelectorAll('[role=\"menuitemradio\"]').length") or 0)
+            if open_cnt > 0:
+                return
+            r = self._cdp.js(
+                "(() => { const b = document.querySelector('button[aria-label*=\"模式选择器\"], button[aria-label*=\"mode\" i]'); "
+                "if (!b) return 'no-btn'; b.click(); return 'ok'; })()"
+            )
+            if r != "ok":
+                raise GeminiError(f"找不到 Gemini 模式选择器按钮: {r}")
+            time.sleep(0.75)
+            if int(self._cdp.js("document.querySelectorAll('[role=\"menuitemradio\"]').length") or 0) > 0:
+                return
+        raise GeminiError("打开 Gemini 模式选择器菜单失败（菜单未渲染）")
+
+    def set_model(self, model_name):
+        """切换顶部/底部模式选择器中的模型档位（auto / helium / neon / carbon）。"""
+        raw = (model_name or "").strip().lower()
+        patterns = {
+            "auto": r"自动|Auto",
+            "自动": r"自动|Auto",
+            "helium": r"Helium|日常帮助",
+            "flash": r"Helium|日常帮助|Flash",
+            "日常": r"Helium|日常帮助",
+            "neon": r"Neon|更深入的分析",
+            "pro": r"Neon|更深入的分析|Pro",
+            "分析": r"Neon|更深入的分析",
+            "carbon": r"Carbon|代码和复杂工作",
+            "ultra": r"Carbon|代码和复杂工作|Ultra",
+            "复杂": r"Carbon|代码和复杂工作",
+        }
+        pat = patterns.get(raw, re.escape(model_name.strip()))
+        self._reconnect_if_lost()
+        self._open_mode_picker()
+        try:
+            res = self._cdp.js(f"""(() => {{
+  const re = new RegExp({json.dumps(pat)}, 'i');
+  const items = Array.from(document.querySelectorAll('[role="menuitemradio"]'));
+  const t = items.find(e => re.test((e.innerText || '').trim()));
+  if (!t) return {{status: 'not-found', avail: items.map(e => (e.innerText || '').trim())}};
+  const tid = t.getAttribute('data-test-id') || '';
+  if (/upsell/i.test(tid) || t.disabled || t.getAttribute('aria-disabled') === 'true') {{
+    return {{status: 'unavailable', text: (t.innerText || '').trim()}};
+  }}
+  if (t.getAttribute('aria-checked') === 'true' || t.getAttribute('aria-selected') === 'true') {{
+    return {{status: 'already', text: (t.innerText || '').trim()}};
+  }}
+  t.click();
+  return {{status: 'switched', text: (t.innerText || '').trim()}};
+}})()""")
+        finally:
+            time.sleep(0.4)
+            self._close_menus()
+        if not res or res.get("status") == "not-found":
+            raise GeminiError(f"找不到模型选项 {model_name!r}，当前可用: {(res or {}).get('avail')}")
+        if res.get("status") == "unavailable":
+            raise GeminiError(f"当前账号权限无法切换至该模型档位: {res.get('text')}")
+        log.info(f"模型档位 -> {res.get('status')}: {res.get('text')}")
+        return res
+
+    def set_thinking(self, level):
+        """切换模式选择器中的『思考等级』（low/低、medium/中、high/高）。"""
+        raw = (level or "").strip().lower()
+        patterns = {
+            "low": r"^(低(?:\s|$)|Low\b|快速)",
+            "低": r"^(低(?:\s|$)|Low\b|快速)",
+            "medium": r"^(中(?:\s|$)|Medium\b|深度适中)",
+            "med": r"^(中(?:\s|$)|Medium\b|深度适中)",
+            "中": r"^(中(?:\s|$)|Medium\b|深度适中)",
+            "high": r"^(高(?:\s|$)|High\b|超级详尽)",
+            "高": r"^(高(?:\s|$)|High\b|超级详尽)",
+        }
+        if raw not in patterns:
+            raise GeminiError(f"未知思考等级 {level!r}，支持: low/低, medium/中, high/高")
+        pat = patterns[raw]
+        self._reconnect_if_lost()
+        self._open_mode_picker()
+        try:
+            sub = self._cdp.js(
+                "(() => { const m = Array.from(document.querySelectorAll('[role=\"menuitem\"]')).find(e => /思考|Thinking/i.test(e.innerText || '')); "
+                "if (!m) return 'no-thinking-menu'; m.click(); return 'ok'; })()"
+            )
+            if sub != "ok":
+                raise GeminiError(f"找不到『思考等级』菜单项: {sub}")
+            res = None
+            for _ in range(12):
+                time.sleep(0.25)
+                res = self._cdp.js(f"""(() => {{
+  const re = new RegExp({json.dumps(pat)}, 'i');
+  const items = Array.from(document.querySelectorAll('[role="menuitemradio"]'));
+  const t = items.find(e => re.test((e.innerText || '').trim()));
+  if (!t) return {{status: 'not-found', avail: items.map(e => (e.innerText || '').trim())}};
+  if (t.disabled || t.getAttribute('aria-disabled') === 'true') {{
+    return {{status: 'unavailable', text: (t.innerText || '').trim()}};
+  }}
+  if (t.getAttribute('aria-checked') === 'true' || t.getAttribute('aria-selected') === 'true') {{
+    return {{status: 'already', text: (t.innerText || '').trim()}};
+  }}
+  t.click();
+  return {{status: 'switched', text: (t.innerText || '').trim()}};
+}})()""")
+                if res and res.get("status") != "not-found":
+                    break
+        finally:
+            time.sleep(0.4)
+            self._close_menus()
+        if not res or res.get("status") == "not-found":
+            raise GeminiError(f"找不到思考等级 {level!r}，可选项: {(res or {}).get('avail')}")
+        if res.get("status") == "unavailable":
+            raise GeminiError(f"当前模型不可设置该思考等级: {res.get('text')}")
+        log.info(f"思考等级 -> {res.get('status')}: {res.get('text')}")
+        return res
+
+    def set_tool(self, tool_name):
+        """开启「上传和工具」中的内置工具：deep-research / banana / video / music / canvas / search / learning。"""
+        raw = (tool_name or "").strip().lower()
+        tool_map = {
+            "deep-research": (r"Deep Research|深度研究", True),
+            "deep_research": (r"Deep Research|深度研究", True),
+            "research": (r"Deep Research|深度研究", True),
+            "dr": (r"Deep Research|深度研究", True),
+            "learning": (r"学习辅导|Guided Learning", True),
+            "banana": (r"制作图片|Create image|Generate image|Banana", False),
+            "image": (r"制作图片|Create image|Generate image|Banana", False),
+            "images": (r"制作图片|Create image|Generate image|Banana", False),
+            "制作图片": (r"制作图片|Create image|Generate image|Banana", False),
+            "生图": (r"制作图片|Create image|Generate image|Banana", False),
+            "video": (r"制作视频|Create video", False),
+            "music": (r"制作音乐|Create music", False),
+            "canvas": (r"^Canvas$", False),
+            "search": (r"在 Google 上搜索|Google Search", False),
+        }
+        pat, in_more = tool_map.get(raw, (re.escape(tool_name.strip()), False))
+        self._reconnect_if_lost()
+        r = self._cdp.js(JS_OPEN_UPLOAD)
+        if r != "ok":
+            raise GeminiError(f"找不到『上传和工具』按钮: {r}")
+        time.sleep(0.6)
+        try:
+            if in_more:
+                more = self._cdp.js(
+                    "(() => { const m = Array.from(document.querySelectorAll('[role=\"menuitem\"]')).find(e => /更多工具|More tools/i.test(e.innerText || '')); "
+                    "if (!m) return 'no-more'; m.click(); return 'ok'; })()"
+                )
+                if more != "ok":
+                    raise GeminiError(f"找不到『更多工具』子菜单: {more}")
+                time.sleep(0.6)
+            res = self._cdp.js(f"""(() => {{
+  const re = new RegExp({json.dumps(pat)}, 'i');
+  const items = Array.from(document.querySelectorAll('[role="menuitemcheckbox"], [role="menuitemradio"], [role="menuitem"]'));
+  const t = items.find(e => re.test((e.innerText || '').replace(/\\s+/g, ' ').trim()));
+  if (!t) return {{status: 'not-found', avail: items.map(e => (e.innerText || '').replace(/\\s+/g, ' ').trim())}};
+  if (t.disabled || t.getAttribute('aria-disabled') === 'true') {{
+    return {{status: 'unavailable', text: (t.innerText || '').trim()}};
+  }}
+  if (t.getAttribute('aria-checked') === 'true' || t.getAttribute('aria-selected') === 'true') {{
+    return {{status: 'already', text: (t.innerText || '').trim()}};
+  }}
+  t.click();
+  return {{status: 'enabled', text: (t.innerText || '').trim()}};
+}})()""")
+        finally:
+            time.sleep(0.4)
+            self._close_menus()
+        if not res or res.get("status") == "not-found":
+            raise GeminiError(f"找不到工具 {tool_name!r}，可用菜单: {(res or {}).get('avail')}")
+        if res.get("status") == "unavailable":
+            raise GeminiError(f"当前账号或界面状态不可开启工具: {res.get('text')}")
+        log.info(f"工具开关 {tool_name} -> {res.get('status')}: {res.get('text')}")
+        return res
+
+    def _click_start_research(self):
+        """检测并点击 Deep Research 研究计划卡片上的『开始研究 / Start research』按钮。"""
+        return self._cdp.js(r"""(() => {
+  const btns = Array.from(document.querySelectorAll('button'));
+  const targets = btns.filter(b => {
+    const rect = b.getBoundingClientRect();
+    if (rect.width <= 0 || rect.height <= 0) return false;
+    if (b.disabled || b.getAttribute('aria-disabled') === 'true') return false;
+    const lbl = ((b.innerText || '') + ' ' + (b.getAttribute('aria-label') || '')).replace(/\s+/g, ' ').trim();
+    return /^(开始研究|Start research)$/i.test(lbl) || /开始研究|Start research/i.test(lbl);
+  });
+  if (!targets.length) return 'none';
+  targets[targets.length - 1].click();
+  return 'clicked';
+})()""")
+
     def new_chat(self):
         self._reconnect_if_lost()
         r = self._cdp.js(JS_NEW_CHAT)
@@ -1178,6 +1376,70 @@ class GeminiClient:
         """等页面把「生成中」翻成「已停止」：期间只点掉二次确认框，绝不重复点停止。
         Google 点停止后 generating 要 1~3 秒才翻转，急了会连弹好几个确认框。"""
         t0 = time.time()
+        return self._wait_reply_loop(
+            base_n=base_n,
+            base_id=base_id,
+            base_text=base_text,
+            timeout=timeout,
+            poll=poll,
+            quiet_rounds=quiet_rounds,
+            seen_new=seen_new,
+            t0=t0,
+            on_elicit=on_elicit,
+            on_pending=on_pending,
+        )
+
+    def ask_deep_research(self, text, plan_timeout=180, report_timeout=300, files=None,
+                          on_elicit=None, on_pending=None):
+        """两阶段 Deep Research 流程：
+        1. 自动开启 Deep Research 工具并发问，最多等 plan_timeout（默认 180s=3 分钟）生成研究方案；
+        2. 检测到『开始研究 / Start research』按钮后自动点击，并最多等 report_timeout（默认 300s=5 分钟）生成最终报告。"""
+        self.set_tool("deep-research")
+        stage1 = self.ask(
+            text,
+            timeout=plan_timeout,
+            poll=0.8,
+            quiet_rounds=2,
+            files=files,
+            on_elicit=on_elicit,
+            on_pending=on_pending,
+        )
+        clicked = self._click_start_research()
+        if clicked != "clicked":
+            log.info("未检测到『开始研究』按钮（可能已直接作答或需澄清），直接返回阶段一回复")
+            return stage1
+
+        log.info(f"Deep Research 方案已确认，开始等待最终研究报告（上限 {report_timeout}s）...")
+        time.sleep(2.0)
+        plan_text = (stage1.get("text") or "").strip()
+        snap = self._cdp.js(JS_REPLY) or {}
+        # 等待报告阶段真正开始生成或文本变化，防止刚点完就用旧 plan_text 收口
+        wait_start = time.time()
+        while time.time() - wait_start < 15.0:
+            st = self._cdp.js(JS_REPLY) or {}
+            cur = (st.get("text") or "").strip()
+            if st.get("generating") or (cur and cur != plan_text):
+                break
+            time.sleep(0.8)
+
+        return self._wait_reply_loop(
+            base_n=int(snap.get("n", 0)),
+            base_id=snap.get("last_id") or "",
+            base_text=plan_text,
+            timeout=report_timeout,
+            poll=1.2,
+            quiet_rounds=4,
+            seen_new=True,
+            t0=time.time(),
+            ignore_text=plan_text,
+            on_elicit=on_elicit,
+            on_pending=on_pending,
+        )
+
+    def _wait_reply_loop(self, base_n, base_id, base_text, timeout, poll=0.6,
+                         quiet_rounds=2, seen_new=False, t0=None, ignore_text="",
+                         on_elicit=None, on_pending=None):
+        t0 = t0 or time.time()
         while time.time() - t0 < secs:
             try:
                 r = self._cdp.js(JS_STOP_CONFIRM)
@@ -1354,6 +1616,70 @@ class GeminiClient:
             self._cdp.js(JS_SEND)
 
         t0 = time.time()
+        return self._wait_reply_loop(
+            base_n=base_n,
+            base_id=base_id,
+            base_text=base_text,
+            timeout=timeout,
+            poll=poll,
+            quiet_rounds=quiet_rounds,
+            seen_new=seen_new,
+            t0=t0,
+            on_elicit=on_elicit,
+            on_pending=on_pending,
+        )
+
+    def ask_deep_research(self, text, plan_timeout=180, report_timeout=300, files=None,
+                          on_elicit=None, on_pending=None):
+        """两阶段 Deep Research 流程：
+        1. 自动开启 Deep Research 工具并发问，最多等 plan_timeout（默认 180s=3 分钟）生成研究方案；
+        2. 检测到『开始研究 / Start research』按钮后自动点击，并最多等 report_timeout（默认 300s=5 分钟）生成最终报告。"""
+        self.set_tool("deep-research")
+        stage1 = self.ask(
+            text,
+            timeout=plan_timeout,
+            poll=0.8,
+            quiet_rounds=2,
+            files=files,
+            on_elicit=on_elicit,
+            on_pending=on_pending,
+        )
+        clicked = self._click_start_research()
+        if clicked != "clicked":
+            log.info("未检测到『开始研究』按钮（可能已直接作答或需澄清），直接返回阶段一回复")
+            return stage1
+
+        log.info(f"Deep Research 方案已确认，开始等待最终研究报告（上限 {report_timeout}s）...")
+        time.sleep(2.0)
+        plan_text = (stage1.get("text") or "").strip()
+        snap = self._cdp.js(JS_REPLY) or {}
+        # 等待报告阶段真正开始生成或文本变化，防止刚点完就用旧 plan_text 收口
+        wait_start = time.time()
+        while time.time() - wait_start < 15.0:
+            st = self._cdp.js(JS_REPLY) or {}
+            cur = (st.get("text") or "").strip()
+            if st.get("generating") or (cur and cur != plan_text):
+                break
+            time.sleep(0.8)
+
+        return self._wait_reply_loop(
+            base_n=int(snap.get("n", 0)),
+            base_id=snap.get("last_id") or "",
+            base_text=plan_text,
+            timeout=report_timeout,
+            poll=1.2,
+            quiet_rounds=4,
+            seen_new=True,
+            t0=time.time(),
+            ignore_text=plan_text,
+            on_elicit=on_elicit,
+            on_pending=on_pending,
+        )
+
+    def _wait_reply_loop(self, base_n, base_id, base_text, timeout, poll=0.6,
+                         quiet_rounds=2, seen_new=False, t0=None, ignore_text="",
+                         on_elicit=None, on_pending=None):
+        t0 = t0 or time.time()
         last = ""
         last_imgs = 0
         stable = 0
@@ -1509,6 +1835,8 @@ class GeminiClient:
                 pass
             if not cur and not imgs:
                 continue   # 新回复已出现但尚无内容（纯思考期）
+            if ignore_text and cur == ignore_text and (st.get("generating") or (time.time() - t0) < 20.0):
+                continue   # Deep Research 阶段二刚起步，仍在展示旧方案文本，继续等待正式报告
             if cur == last and imgs == last_imgs:
                 stable += 1
                 eff_quiet = 8 if auto_allowed_used else quiet_rounds

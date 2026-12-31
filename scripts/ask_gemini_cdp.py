@@ -150,11 +150,28 @@ def cmd_ask(args: argparse.Namespace) -> int:
         if args.new_chat:
             cli.new_chat()
 
-        res = cli.ask(
-            prompt_text,
-            timeout=args.timeout,
-            files=files or None,
-        )
+        if args.model:
+            cli.set_model(args.model)
+        if args.thinking:
+            cli.set_thinking(args.thinking)
+
+        tool_norm = (args.tool or "").strip().lower()
+        is_dr = tool_norm in ("deep-research", "deep_research", "research", "dr")
+        if is_dr:
+            res = cli.ask_deep_research(
+                prompt_text,
+                plan_timeout=args.plan_timeout,
+                report_timeout=args.report_timeout,
+                files=files or None,
+            )
+        else:
+            if args.tool:
+                cli.set_tool(args.tool)
+            res = cli.ask(
+                prompt_text,
+                timeout=args.timeout,
+                files=files or None,
+            )
         final_url = cli.current_url()
     except GeminiError as exc:
         print(f"[ERROR] CDP 执行失败: {exc}", file=sys.stderr)
@@ -205,6 +222,11 @@ def main() -> int:
     parser.add_argument("--out", dest="output", help="输出回复 Markdown 文件路径 (如 01-from-gemini.md)")
     parser.add_argument("--new-chat", action="store_true", help="发送前先在 Gemini 开启新对话")
     parser.add_argument("--timeout", type=int, default=240, help="等待网页回复超时秒数（默认 240）")
+    parser.add_argument("--model", help="可选：切换模型档位 (auto / helium / neon / carbon)")
+    parser.add_argument("--thinking", help="可选：切换思考等级 (low/低 / medium/中 / high/高)")
+    parser.add_argument("--tool", help="可选：开启工具开关 (deep-research / banana / canvas / search / video / music / learning)")
+    parser.add_argument("--plan-timeout", type=int, default=180, help="Deep Research 阶段一等待生成研究方案的超时秒数（默认 180=3分钟）")
+    parser.add_argument("--report-timeout", type=int, default=300, help="Deep Research 阶段二等待生成最终报告的超时秒数（默认 300=5分钟）")
     parser.add_argument("--files", nargs="*", help="可选本地附件路径列表")
     parser.add_argument("--allow-guest", action="store_true", help="允许未登录游客模式（默认禁止）")
     parser.add_argument("--no-auto-launch", action="store_true", help="端口未启动时不自动拉起独立 Chrome（仅被动检测）")
